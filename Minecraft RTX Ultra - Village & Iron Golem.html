@@ -1,0 +1,1853 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Minecraft Java Edition - RTX Ultra Shaders</title>
+    <!-- Tailwind CSS untuk UI & HUD modern -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js r128 untuk 3D Rendering & Shaders -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Font bergaya Minecraft & Modern UI -->
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #05070a;
+            font-family: 'Inter', sans-serif;
+        }
+        .mc-font {
+            font-family: 'Press Start 2P', monospace;
+            text-shadow: 2px 2px 0px rgba(0, 0, 0, 0.85);
+        }
+        /* Crosshair tengah layar khas Minecraft Java */
+        #crosshair {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            width: 20px;
+            height: 20px;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 20;
+            mix-blend-mode: difference;
+        }
+        #crosshair::before, #crosshair::after {
+            content: '';
+            position: absolute;
+            background: rgba(255, 255, 255, 0.9);
+        }
+        #crosshair::before {
+            top: 9px;
+            left: 0;
+            width: 20px;
+            height: 2px;
+        }
+        #crosshair::after {
+            top: 0;
+            left: 9px;
+            width: 2px;
+            height: 20px;
+        }
+        /* Hotbar Slot Styling */
+        .hotbar-slot {
+            width: 52px;
+            height: 52px;
+            background: rgba(20, 22, 26, 0.78);
+            border: 3px solid #3c3f45;
+            box-shadow: inset 0 0 8px rgba(0,0,0,0.8);
+            transition: transform 0.08s ease, border-color 0.08s ease;
+            position: relative;
+        }
+        .hotbar-slot.active {
+            border-color: #ffffff;
+            transform: scale(1.1);
+            box-shadow: 0 0 15px rgba(255, 215, 100, 0.65), inset 0 0 6px rgba(255,255,255,0.4);
+            z-index: 5;
+        }
+        /* Sun glare overlay untuk efek RTX volumetric bloom */
+        #sun-glare {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            background: radial-gradient(circle at 75% 20%, rgba(255, 232, 175, 0.16) 0%, rgba(255, 190, 110, 0.04) 40%, transparent 75%);
+            z-index: 5;
+            transition: opacity 0.4s ease;
+        }
+        /* Mobile Touch Controls */
+        @media (pointer: coarse) {
+            #mobile-controls {
+                display: flex !important;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Efek Kilau Matahari RTX -->
+    <div id="sun-glare"></div>
+
+    <!-- Crosshair -->
+    <div id="crosshair"></div>
+
+    <!-- F3 Debug & RTX Ultra Status HUD (Kiri Atas) -->
+    <div id="hud-left" class="fixed top-3 left-3 z-20 pointer-events-none flex flex-col gap-1 text-white text-xs sm:text-sm">
+        <div class="bg-black/55 backdrop-blur-md px-3 py-2 rounded-lg border border-white/15 shadow-lg">
+            <div class="flex items-center gap-2 font-bold text-amber-300">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span>Minecraft Java 1.21 • SEUS PTGI RTX</span>
+            </div>
+            <div class="text-gray-200 mt-1 font-mono text-[11px] sm:text-xs leading-relaxed">
+                <div>FPS: <span id="fps-counter" class="text-emerald-300 font-bold">60</span> | Shaders: <span id="rtx-label" class="text-amber-300 font-bold">RTX ULTRA</span></div>
+                <div>XYZ: <span id="coords-display" class="text-sky-300">0.0 / 0.0 / 0.0</span></div>
+                <div>Biome: <span class="text-lime-300">Plains Village (Iron Golem)</span></div>
+                <div>Mode: <span id="mode-display" class="text-purple-300">Survival / Walk</span></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Kontrol RTX & Sudut Matahari (Kanan Atas) -->
+    <div id="hud-right" class="fixed top-3 right-3 z-30 flex flex-col items-end gap-2">
+        <div class="bg-black/65 backdrop-blur-md p-2.5 rounded-xl border border-white/20 shadow-xl flex flex-col gap-2 text-white text-xs">
+            <div class="flex items-center justify-between gap-3">
+                <span class="font-semibold text-amber-300">RTX Preset:</span>
+                <button id="btn-rtx-toggle" class="px-2.5 py-1 rounded-md bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 font-bold text-black shadow transition cursor-pointer">
+                    ULTRA
+                </button>
+            </div>
+            <div class="flex flex-col gap-1">
+                <div class="flex justify-between text-[11px] text-gray-300">
+                    <span>Sudut Matahari (Ray Tracing)</span>
+                    <span id="sun-time-label">Sore Emas</span>
+                </div>
+                <input id="sun-slider" type="range" min="15" max="165" value="38" class="w-40 accent-amber-400 cursor-pointer">
+            </div>
+            <div class="text-[10px] text-gray-400 text-right">
+                Tekan <kbd class="bg-white/15 px-1 rounded text-white">R</kbd> ganti RTX • <kbd class="bg-white/15 px-1 rounded text-white">F</kbd> Terbang
+            </div>
+        </div>
+    </div>
+
+    <!-- Notifikasi Pesan Singkat (Pengganti alert) -->
+    <div id="toast-msg" class="fixed top-20 left-1/2 -translate-x-1/2 z-30 bg-black/75 text-amber-200 px-4 py-1.5 rounded-full text-xs font-semibold border border-amber-400/30 opacity-0 transition-opacity duration-300 pointer-events-none">
+        Mode Terbang Aktif
+    </div>
+
+    <!-- Nama Blok Aktif di Atas Hotbar -->
+    <div id="selected-block-name" class="fixed bottom-20 left-1/2 -translate-x-1/2 z-20 text-white font-semibold text-sm drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] pointer-events-none transition-opacity duration-300">
+        Grass Block (Rumput)
+    </div>
+
+    <!-- Minecraft Java Hotbar (Slot 1 - 9) -->
+    <div id="hotbar" class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 p-1.5 bg-black/50 backdrop-blur-md rounded-xl border border-white/20 shadow-2xl">
+        <!-- Diisi via JS -->
+    </div>
+
+    <!-- Kontrol Layar Sentuh (Khusus Mobile/Tablet) -->
+    <div id="mobile-controls" class="hidden fixed bottom-24 inset-x-4 z-20 justify-between items-end pointer-events-none">
+        <div class="grid grid-cols-3 gap-1.5 pointer-events-auto">
+            <div></div>
+            <button id="m-up" class="w-12 h-12 bg-white/20 backdrop-blur rounded-xl text-white font-bold active:bg-white/40">W</button>
+            <div></div>
+            <button id="m-left" class="w-12 h-12 bg-white/20 backdrop-blur rounded-xl text-white font-bold active:bg-white/40">A</button>
+            <button id="m-down" class="w-12 h-12 bg-white/20 backdrop-blur rounded-xl text-white font-bold active:bg-white/40">S</button>
+            <button id="m-right" class="w-12 h-12 bg-white/20 backdrop-blur rounded-xl text-white font-bold active:bg-white/40">D</button>
+        </div>
+        <div class="flex flex-col gap-2 pointer-events-auto">
+            <div class="flex gap-2">
+                <button id="m-break" class="px-3 py-3 bg-red-600/80 rounded-xl text-white text-xs font-bold shadow-lg">Hancurkan</button>
+                <button id="m-place" class="px-3 py-3 bg-emerald-600/80 rounded-xl text-white text-xs font-bold shadow-lg">Pasang</button>
+            </div>
+            <button id="m-jump" class="w-full py-3 bg-amber-500/80 rounded-xl text-black text-xs font-bold shadow-lg">Lompat / Terbang</button>
+        </div>
+    </div>
+
+    <!-- Menu Utama / Overlay Pause (Click to Play) -->
+    <div id="menu-overlay" class="fixed inset-0 z-40 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+        <div class="max-w-lg w-full bg-zinc-900/90 border-2 border-amber-400/50 rounded-2xl p-6 sm:p-8 text-center text-white shadow-[0_0_50px_rgba(245,158,11,0.25)]">
+            <div class="inline-block px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-xs font-bold tracking-wider mb-3">
+                RAY TRACING • PBR REALISTIC TEXTURES
+            </div>
+            <h1 class="mc-font text-xl sm:text-2xl text-white leading-snug mb-2">
+                MINECRAFT <span class="text-amber-400">RTX ULTRA</span>
+            </h1>
+            <p class="text-gray-300 text-xs sm:text-sm mb-6">
+                Spawn langsung di tengah <b>Plains Village</b> dengan pencahayaan sinematik, bayangan <i>real-time</i>, air reflektif, rumah penduduk, dan <b>Iron Golem</b> yang berpatroli!
+            </p>
+
+            <!-- Panduan Kontrol -->
+            <div class="grid grid-cols-2 gap-2.5 text-left text-xs bg-black/50 p-4 rounded-xl border border-white/10 mb-6">
+                <div><span class="text-amber-400 font-bold">W A S D</span> : Jalan / Bergerak</div>
+                <div><span class="text-amber-400 font-bold">Mouse</span> : Lihat Sekeliling</div>
+                <div><span class="text-amber-400 font-bold">Spasi (2x)</span> : Lompat / Terbang</div>
+                <div><span class="text-amber-400 font-bold">Shift</span> : Lari Cepat (Sprint)</div>
+                <div><span class="text-amber-400 font-bold">Klik Kiri</span> : Hancurkan Blok</div>
+                <div><span class="text-amber-400 font-bold">Klik Kanan</span> : Pasang Blok</div>
+                <div><span class="text-amber-400 font-bold">1 - 9 / Scroll</span> : Pilih Blok</div>
+                <div><span class="text-amber-400 font-bold">Tombol R</span> : Ubah Kualitas RTX</div>
+            </div>
+
+            <button id="btn-play" class="w-full py-3.5 px-6 rounded-xl bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 hover:to-green-500 text-white font-bold text-base sm:text-lg shadow-lg shadow-emerald-600/30 transition transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer">
+                ▶ MULAI BERMAIN DI VILLAGE
+            </button>
+        </div>
+    </div>
+
+    <!-- Container Canvas 3D -->
+    <div id="game-container" class="w-full h-full"></div>
+
+    <script>
+        /**
+         * ============================================================================
+         * MINECRAFT JAVA EDITION - RTX ULTRA SHADERS & VILLAGE + IRON GOLEM
+         * ============================================================================
+         * Fitur Utama:
+         * 1. Generator Tekstur PBR Prosedural Resolusi Tinggi (Albedo + Bump/Normal + Roughness)
+         * 2. Pencahayaan RTX Ultra (ShadowMap PCFSoft, ACESFilmicToneMapping, God-Rays, Torch Flicker)
+         * 3. Generasi Village Lengkap (Sumur Pusat, Jalan Setapak, 5 Rumah Kayu/Cobblestone, Kebun Gandum)
+         * 4. Entitas Iron Golem Berartikulasi Penuh + AI Patroli & Animasi Langkah + Villager
+         * 5. Kontrol Java Edition (PointerLock, Raycast Build/Break, Partikel Blok, Hotbar 1-9, Fly Mode)
+         */
+
+        // --- VARIABEL GLOBAL & KONFIGURASI ---
+        let scene, camera, renderer;
+        let sunLight, ambientLight, hemiLight, sunSphere, waterMesh;
+        let rtxMode = 'ULTRA'; // 'ULTRA', 'HIGH', 'OFF'
+        let sunAngleDeg = 38;
+
+        // Penyimpanan Voxel Dunia: Key "x,y,z" -> { type, mesh/instance }
+        const worldBlocks = new Map();
+        const blockMeshes = []; // Untuk raycasting cepat
+        const torchLights = []; // Titik cahaya obor yang berkedip
+        const entities = []; // Iron Golems & Villagers
+        const particles = []; // Efek partikel saat blok hancur
+
+        // Kontrol Pemain
+        const player = {
+            pos: new THREE.Vector3(0, 5, 10), // Spawn di depan sumur tengah village
+            vel: new THREE.Vector3(0, 0, 0),
+            yaw: Math.PI, // Menghadap ke pusat village (sumur & golem)
+            pitch: -0.08,
+            height: 1.75,
+            radius: 0.32,
+            onGround: false,
+            isFlying: false,
+            lastSpaceTime: 0,
+            selectedSlot: 0
+        };
+
+        const keys = {};
+        let isPointerLocked = false;
+        let raycaster = new THREE.Raycaster();
+        raycaster.far = 7.5; // Jangkauan tangan Minecraft Java
+        let highlightBox;
+
+        // Daftar Blok di Hotbar (1 - 9)
+        const HOTBAR_ITEMS = [
+            { id: 'grass', name: 'Grass Block (Rumput)' },
+            { id: 'cobblestone', name: 'Cobblestone (Batu Bulat)' },
+            { id: 'oak_planks', name: 'Oak Planks (Papan Kayu)' },
+            { id: 'glass', name: 'Tinted Glass (Kaca RTX)' },
+            { id: 'torch', name: 'Torch (Obor Cahaya)' },
+            { id: 'iron_block', name: 'Block of Iron (Blok Besi)' },
+            { id: 'oak_log', name: 'Oak Log (Batang Kayu)' },
+            { id: 'bricks', name: 'Bricks (Batu Bata)' },
+            { id: 'glowstone', name: 'Glowstone (Batu Bercahaya)' }
+        ];
+
+        const MATERIALS = {};
+        const TEXTURE_PREVIEWS = {};
+
+        // ============================================================================
+        // 1. GENERATOR TEKSTUR PROSEDURAL REALISTIS (PBR-LIKE MAPS)
+        // ============================================================================
+        function createProceduralTextures() {
+            const size = 128; // Resolusi tajam untuk detail bump & roughness
+
+            function makeCanvas() {
+                const c = document.createElement('canvas');
+                c.width = size;
+                c.height = size;
+                return c;
+            }
+
+            // Helper membuat Albedo + Bump Map secara bersamaan
+            function buildTextureSet(drawFn, roughnessVal = 0.75, metalnessVal = 0.05, transparent = false, opacity = 1.0, emissive = 0x000000, emissiveIntensity = 0) {
+                const albedoCanvas = makeCanvas();
+                const bumpCanvas = makeCanvas();
+                const aCtx = albedoCanvas.getContext('2d');
+                const bCtx = bumpCanvas.getContext('2d');
+
+                drawFn(aCtx, bCtx, size);
+
+                const albedoTex = new THREE.CanvasTexture(albedoCanvas);
+                albedoTex.magFilter = THREE.NearestFilter;
+                albedoTex.minFilter = THREE.LinearMipmapLinearFilter;
+                albedoTex.encoding = THREE.sRGBEncoding;
+
+                const bumpTex = new THREE.CanvasTexture(bumpCanvas);
+                bumpTex.magFilter = THREE.NearestFilter;
+                bumpTex.minFilter = THREE.LinearMipmapLinearFilter;
+
+                const mat = new THREE.MeshStandardMaterial({
+                    map: albedoTex,
+                    bumpMap: bumpTex,
+                    bumpScale: 0.045,
+                    roughness: roughnessVal,
+                    metalness: metalnessVal,
+                    transparent: transparent,
+                    opacity: opacity,
+                    emissive: new THREE.Color(emissive),
+                    emissiveIntensity: emissiveIntensity
+                });
+
+                return { mat, dataUrl: albedoCanvas.toDataURL() };
+            }
+
+            // --- Tekstur Tanah (Dirt) ---
+            const dirtSet = buildTextureSet((a, b, s) => {
+                a.fillStyle = '#5c3d28';
+                a.fillRect(0, 0, s, s);
+                b.fillStyle = '#808080';
+                b.fillRect(0, 0, s, s);
+                for (let i = 0; i < 650; i++) {
+                    const x = Math.random() * s;
+                    const y = Math.random() * s;
+                    const sz = 2 + Math.random() * 5;
+                    const shade = Math.random();
+                    a.fillStyle = shade > 0.6 ? '#472e1d' : (shade > 0.3 ? '#6e4a31' : '#7d583c');
+                    a.fillRect(x, y, sz, sz);
+                    b.fillStyle = shade > 0.5 ? '#b5b5b5' : '#4a4a4a';
+                    b.fillRect(x, y, sz, sz);
+                }
+            }, 0.92, 0.02);
+            MATERIALS.dirt = dirtSet.mat;
+
+            // --- Tekstur Rumput Atas (Grass Top) ---
+            const grassTopSet = buildTextureSet((a, b, s) => {
+                a.fillStyle = '#48872c';
+                a.fillRect(0, 0, s, s);
+                b.fillStyle = '#808080';
+                b.fillRect(0, 0, s, s);
+                for (let i = 0; i < 900; i++) {
+                    const x = Math.random() * s;
+                    const y = Math.random() * s;
+                    const w = 2 + Math.random() * 3;
+                    const h = 3 + Math.random() * 6;
+                    const r = Math.random();
+                    a.fillStyle = r > 0.65 ? '#5aa338' : (r > 0.3 ? '#3b7322' : '#6ab844');
+                    a.fillRect(x, y, w, h);
+                    b.fillStyle = r > 0.5 ? '#d0d0d0' : '#555555';
+                    b.fillRect(x, y, w, h);
+                }
+            }, 0.85, 0.02);
+            TEXTURE_PREVIEWS.grass = grassTopSet.dataUrl;
+
+            // --- Tekstur Rumput Samping (Grass Side) ---
+            const grassSideSet = buildTextureSet((a, b, s) => {
+                // Bagian bawah tanah
+                a.fillStyle = '#5c3d28';
+                a.fillRect(0, 0, s, s);
+                b.fillStyle = '#757575';
+                b.fillRect(0, 0, s, s);
+                for (let i = 0; i < 450; i++) {
+                    const x = Math.random() * s;
+                    const y = 24 + Math.random() * (s - 24);
+                    a.fillStyle = Math.random() > 0.5 ? '#472e1d' : '#734e34';
+                    a.fillRect(x, y, 4, 4);
+                    b.fillStyle = Math.random() > 0.5 ? '#a0a0a0' : '#505050';
+                    b.fillRect(x, y, 4, 4);
+                }
+                // Bagian atas rumput menjuntai realistis
+                for (let x = 0; x < s; x += 4) {
+                    const drop = 22 + Math.sin(x * 0.25) * 8 + Math.random() * 14;
+                    a.fillStyle = '#48872c';
+                    a.fillRect(x, 0, 4, drop);
+                    a.fillStyle = '#5ca63a';
+                    a.fillRect(x, 0, 2, drop - 4);
+                    b.fillStyle = '#c8c8c8';
+                    b.fillRect(x, 0, 4, drop);
+                }
+            }, 0.86, 0.02);
+
+            // Multi-material untuk Grass Block (Atas, Bawah, Samping)
+            MATERIALS.grass = [
+                grassSideSet.mat, grassSideSet.mat,
+                grassTopSet.mat, dirtSet.mat,
+                grassSideSet.mat, grassSideSet.mat
+            ];
+
+            // --- Tekstur Jalan Setapak (Dirt Path) ---
+            const pathSet = buildTextureSet((a, b, s) => {
+                a.fillStyle = '#9c804e';
+                a.fillRect(0, 0, s, s);
+                b.fillStyle = '#808080';
+                b.fillRect(0, 0, s, s);
+                for (let i = 0; i < 500; i++) {
+                    const x = Math.random() * s;
+                    const y = Math.random() * s;
+                    a.fillStyle = Math.random() > 0.5 ? '#856b3e' : '#b3955f';
+                    a.fillRect(x, y, 4, 4);
+                    b.fillStyle = Math.random() > 0.5 ? '#666' : '#999';
+                    b.fillRect(x, y, 4, 4);
+                }
+            }, 0.88, 0.02);
+            MATERIALS.path = pathSet.mat;
+
+            // --- Tekstur Cobblestone (Batu Desa Realistis 3D Bump) ---
+            const cobbleSet = buildTextureSet((a, b, s) => {
+                a.fillStyle = '#3d4045'; // Celah mortar gelap
+                a.fillRect(0, 0, s, s);
+                b.fillStyle = '#222222';
+                b.fillRect(0, 0, s, s);
+
+                const stones = [
+                    [4, 4, 36, 28], [44, 4, 40, 32], [88, 4, 36, 26],
+                    [4, 36, 28, 36], [36, 40, 44, 30], [84, 34, 40, 38],
+                    [4, 76, 42, 48], [50, 74, 34, 50], [88, 76, 36, 48]
+                ];
+                stones.forEach(([x, y, w, h], idx) => {
+                    const tones = ['#73777d', '#848991', '#676b70', '#8f949c'];
+                    a.fillStyle = tones[idx % tones.length];
+                    a.fillRect(x, y, w, h);
+                    // Highlight tepi atas batu
+                    a.fillStyle = '#a3a8b0';
+                    a.fillRect(x, y, w, 3);
+                    // Bump map tinggi untuk batu menonjol
+                    b.fillStyle = '#dedede';
+                    b.fillRect(x + 2, y + 2, w - 4, h - 4);
+                });
+            }, 0.72, 0.08);
+            MATERIALS.cobblestone = cobbleSet.mat;
+            TEXTURE_PREVIEWS.cobblestone = cobbleSet.dataUrl;
+
+            // --- Tekstur Oak Planks (Papan Kayu Ek) ---
+            const planksSet = buildTextureSet((a, b, s) => {
+                a.fillStyle = '#9e7844';
+                a.fillRect(0, 0, s, s);
+                b.fillStyle = '#909090';
+                b.fillRect(0, 0, s, s);
+
+                const plankH = s / 4;
+                for (let row = 0; row < 4; row++) {
+                    const y = row * plankH;
+                    // Serat kayu horizontal
+                    for (let i = 0; i < 45; i++) {
+                        a.fillStyle = Math.random() > 0.5 ? '#8a6636' : '#b08851';
+                        a.fillRect(Math.random() * s, y + Math.random() * plankH, 16 + Math.random() * 24, 2);
+                    }
+                    // Garis sambungan papan
+                    a.fillStyle = '#594020';
+                    a.fillRect(0, y, s, 2);
+                    b.fillStyle = '#252525';
+                    b.fillRect(0, y, s, 3);
+
+                    const splitX = ((row * 53) % (s - 20)) + 10;
+                    a.fillRect(splitX, y, 2, plankH);
+                    b.fillRect(splitX, y, 3, plankH);
+                }
+            }, 0.78, 0.03);
+            MATERIALS.oak_planks = planksSet.mat;
+            TEXTURE_PREVIEWS.oak_planks = planksSet.dataUrl;
+
+            // --- Tekstur Oak Log (Batang Pohon Ek) ---
+            const logSideSet = buildTextureSet((a, b, s) => {
+                a.fillStyle = '#523b21';
+                a.fillRect(0, 0, s, s);
+                b.fillStyle = '#707070';
+                b.fillRect(0, 0, s, s);
+                for (let x = 0; x < s; x += 4) {
+                    const dark = Math.random() > 0.45;
+                    a.fillStyle = dark ? '#3d2b17' : '#664a2b';
+                    a.fillRect(x, 0, 3, s);
+                    b.fillStyle = dark ? '#404040' : '#c0c0c0';
+                    b.fillRect(x, 0, 3, s);
+                }
+            }, 0.88, 0.02);
+
+            const logTopSet = buildTextureSet((a, b, s) => {
+                a.fillStyle = '#b58d55';
+                a.fillRect(0, 0, s, s);
+                a.strokeStyle = '#785930';
+                a.lineWidth = 4;
+                a.strokeRect(8, 8, s - 16, s - 16);
+                a.strokeRect(22, 22, s - 44, s - 44);
+                a.strokeRect(38, 38, s - 76, s - 76);
+                b.fillStyle = '#888888';
+                b.fillRect(0, 0, s, s);
+            }, 0.82, 0.02);
+
+            MATERIALS.oak_log = [
+                logSideSet.mat, logSideSet.mat,
+                logTopSet.mat, logTopSet.mat,
+                logSideSet.mat, logSideSet.mat
+            ];
+            TEXTURE_PREVIEWS.oak_log = logSideSet.dataUrl;
+
+            // --- Tekstur Daun (Oak Leaves) ---
+            const leavesSet = buildTextureSet((a, b, s) => {
+                a.fillStyle = '#2d631b';
+                a.fillRect(0, 0, s, s);
+                b.fillStyle = '#707070';
+                b.fillRect(0, 0, s, s);
+                for (let i = 0; i < 320; i++) {
+                    const x = Math.random() * s;
+                    const y = Math.random() * s;
+                    a.fillStyle = Math.random() > 0.4 ? '#3e8226' : '#1f4712';
+                    a.fillRect(x, y, 8, 8);
+                    b.fillStyle = Math.random() > 0.5 ? '#d0d0d0' : '#353535';
+                    b.fillRect(x, y, 8, 8);
+                }
+            }, 0.85, 0.0);
+            MATERIALS.leaves = leavesSet.mat;
+
+            // --- Tekstur Kaca Reflektif RTX (Glass) ---
+            const glassSet = buildTextureSet((a, b, s) => {
+                a.clearRect(0, 0, s, s);
+                // Bingkai kaca tipis
+                a.strokeStyle = 'rgba(220, 245, 255, 0.9)';
+                a.lineWidth = 6;
+                a.strokeRect(3, 3, s - 6, s - 6);
+                // Pantulan diagonal khas RTX glass
+                a.fillStyle = 'rgba(200, 240, 255, 0.25)';
+                a.fillRect(6, 6, s - 12, s - 12);
+                a.fillStyle = 'rgba(255, 255, 255, 0.65)';
+                a.beginPath();
+                a.moveTo(20, 45);
+                a.lineTo(45, 20);
+                a.lineTo(55, 20);
+                a.lineTo(20, 55);
+                a.fill();
+                b.fillStyle = '#ffffff';
+                b.fillRect(0, 0, s, s);
+            }, 0.08, 0.25, true, 0.48);
+            MATERIALS.glass = glassSet.mat;
+            TEXTURE_PREVIEWS.glass = glassSet.dataUrl;
+
+            // --- Tekstur Iron Block (Logam Reflektif RTX) ---
+            const ironSet = buildTextureSet((a, b, s) => {
+                a.fillStyle = '#dce1e6';
+                a.fillRect(0, 0, s, s);
+                a.strokeStyle = '#aeb6bf';
+                a.lineWidth = 6;
+                a.strokeRect(4, 4, s - 8, s - 8);
+                // Kilau metalik diagonal
+                const grad = a.createLinearGradient(0, 0, s, s);
+                grad.addColorStop(0, 'rgba(255,255,255,0.45)');
+                grad.addColorStop(0.5, 'rgba(200,210,220,0.0)');
+                grad.addColorStop(1, 'rgba(120,130,145,0.35)');
+                a.fillStyle = grad;
+                a.fillRect(0, 0, s, s);
+
+                b.fillStyle = '#a0a0a0';
+                b.fillRect(0, 0, s, s);
+                b.strokeStyle = '#505050';
+                b.lineWidth = 6;
+                b.strokeRect(4, 4, s - 8, s - 8);
+            }, 0.22, 0.85); // Metalness tinggi agar memantulkan sinar matahari RTX!
+            MATERIALS.iron_block = ironSet.mat;
+            TEXTURE_PREVIEWS.iron_block = ironSet.dataUrl;
+
+            // --- Tekstur Bricks (Batu Bata Merah Realistis) ---
+            const bricksSet = buildTextureSet((a, b, s) => {
+                a.fillStyle = '#c2bcb4'; // Mortar
+                a.fillRect(0, 0, s, s);
+                b.fillStyle = '#303030';
+                b.fillRect(0, 0, s, s);
+
+                const rows = 4;
+                const bh = s / rows;
+                for (let r = 0; r < rows; r++) {
+                    const offset = (r % 2) * (s / 4);
+                    for (let c = -1; c < 3; c++) {
+                        const bx = c * (s / 2) + offset + 3;
+                        const by = r * bh + 3;
+                        const bw = (s / 2) - 6;
+                        const bhh = bh - 6;
+                        a.fillStyle = (r + c) % 2 === 0 ? '#9c4334' : '#8a382b';
+                        a.fillRect(bx, by, bw, bhh);
+                        b.fillStyle = '#dcdcdc';
+                        b.fillRect(bx, by, bw, bhh);
+                    }
+                }
+            }, 0.80, 0.04);
+            MATERIALS.bricks = bricksSet.mat;
+            TEXTURE_PREVIEWS.bricks = bricksSet.dataUrl;
+
+            // --- Tekstur Glowstone (Batu Emas Bercahaya RTX) ---
+            const glowSet = buildTextureSet((a, b, s) => {
+                a.fillStyle = '#9e6b24';
+                a.fillRect(0, 0, s, s);
+                b.fillStyle = '#606060';
+                b.fillRect(0, 0, s, s);
+                for (let i = 0; i < 120; i++) {
+                    const x = Math.random() * (s - 12);
+                    const y = Math.random() * (s - 12);
+                    a.fillStyle = Math.random() > 0.35 ? '#ffdf73' : '#fff5c2';
+                    a.fillRect(x, y, 10, 10);
+                    b.fillStyle = '#ffffff';
+                    b.fillRect(x, y, 10, 10);
+                }
+            }, 0.35, 0.1, false, 1.0, 0xffaa22, 0.85);
+            MATERIALS.glowstone = glowSet.mat;
+            TEXTURE_PREVIEWS.glowstone = glowSet.dataUrl;
+
+            // --- Tekstur Farmland & Wheat (Kebun Gandum Desa) ---
+            const farmSet = buildTextureSet((a, b, s) => {
+                a.fillStyle = '#3b2414';
+                a.fillRect(0, 0, s, s);
+                b.fillStyle = '#505050';
+                b.fillRect(0, 0, s, s);
+                for (let y = 0; y < s; y += 16) {
+                    a.fillStyle = '#29170b';
+                    a.fillRect(0, y, s, 5);
+                    b.fillStyle = '#202020';
+                    b.fillRect(0, y, s, 5);
+                }
+            }, 0.95, 0.0);
+            MATERIALS.farmland = farmSet.mat;
+
+            const wheatSet = buildTextureSet((a, b, s) => {
+                a.clearRect(0, 0, s, s);
+                for (let x = 8; x < s; x += 14) {
+                    const h = 75 + Math.random() * 40;
+                    a.fillStyle = '#d4a72c';
+                    a.fillRect(x, s - h, 6, h);
+                    a.fillStyle = '#f5cf56';
+                    a.fillRect(x - 1, s - h, 8, 22);
+                }
+                b.fillStyle = '#909090';
+                b.fillRect(0, 0, s, s);
+            }, 0.8, 0.0, true, 1.0);
+            MATERIALS.wheat = wheatSet.mat;
+
+            // --- Preview Obor (Torch) untuk Hotbar ---
+            const torchCanvas = makeCanvas();
+            const tCtx = torchCanvas.getContext('2d');
+            tCtx.fillStyle = '#6e4926';
+            tCtx.fillRect(56, 44, 16, 72);
+            tCtx.fillStyle = '#ff9900';
+            tCtx.fillRect(52, 26, 24, 22);
+            tCtx.fillStyle = '#fff275';
+            tCtx.fillRect(56, 30, 16, 14);
+            TEXTURE_PREVIEWS.torch = torchCanvas.toDataURL();
+        }
+
+        // ============================================================================
+        // 2. INISIALISASI SCENE & PENCAHAYAAN RTX ULTRA
+        // ============================================================================
+        function initScene() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x87b8eb);
+            // Kabut volumetrik atmosferik RTX
+            scene.fog = new THREE.FogExp2(0x9ec5eb, 0.0115);
+
+            camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 250);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+            // Konfigurasi Tone Mapping & Real-Time Soft Shadows ala RTX Shaders
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.18;
+            renderer.outputEncoding = THREE.sRGBEncoding;
+
+            document.getElementById('game-container').appendChild(renderer.domElement);
+
+            // Cahaya Langit & Pantulan Tanah (Global Illumination Simulation)
+            hemiLight = new THREE.HemisphereLight(0xbde0ff, 0x594530, 0.62);
+            scene.add(hemiLight);
+
+            ambientLight = new THREE.AmbientLight(0xffe9cc, 0.22);
+            scene.add(ambientLight);
+
+            // Cahaya Matahari Utama (Directional Light dengan Shadow Map 2048x2048)
+            sunLight = new THREE.DirectionalLight(0xffdfb0, 2.15);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 2048;
+            sunLight.shadow.mapSize.height = 2048;
+            sunLight.shadow.camera.near = 5;
+            sunLight.shadow.camera.far = 160;
+            const d = 48;
+            sunLight.shadow.camera.left = -d;
+            sunLight.shadow.camera.right = d;
+            sunLight.shadow.camera.top = d;
+            sunLight.shadow.camera.bottom = -d;
+            sunLight.shadow.bias = -0.0006;
+            scene.add(sunLight);
+
+            // Bola Matahari Bercahaya di Langit
+            const sunGeo = new THREE.SphereGeometry(5.5, 16, 16);
+            const sunMat = new THREE.MeshBasicMaterial({ color: 0xfff5cc });
+            sunSphere = new THREE.Mesh(sunGeo, sunMat);
+            scene.add(sunSphere);
+
+            updateSunPosition(sunAngleDeg);
+
+            // Kotak Wireframe Seleksi Blok (Raycast)
+            const boxGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.01, 1.01, 1.01));
+            const boxMat = new THREE.LineBasicMaterial({ color: 0x111111, linewidth: 2 });
+            highlightBox = new THREE.LineSegments(boxGeo, boxMat);
+            highlightBox.visible = false;
+            scene.add(highlightBox);
+        }
+
+        function updateSunPosition(angleDeg) {
+            sunAngleDeg = angleDeg;
+            const rad = THREE.MathUtils.degToRad(angleDeg);
+            const dist = 75;
+            const sx = Math.cos(rad) * dist;
+            const sy = Math.sin(rad) * dist;
+            const sz = 28;
+
+            sunLight.position.set(sx, sy, sz);
+            sunSphere.position.set(sx * 1.4, sy * 1.4, sz * 1.4);
+
+            // Warna langit & cahaya menyesuaikan golden hour / siang terik
+            const label = document.getElementById('sun-time-label');
+            const glare = document.getElementById('sun-glare');
+
+            if (angleDeg < 32 || angleDeg > 148) {
+                sunLight.color.setHex(0xff9e4a);
+                sunLight.intensity = 1.95;
+                scene.background.setHex(0xd98a5b);
+                scene.fog.color.setHex(0xd9966c);
+                label.textContent = 'Matahari Terbenam';
+                glare.style.opacity = rtxMode === 'OFF' ? '0' : '1';
+            } else if (angleDeg < 55 || angleDeg > 125) {
+                sunLight.color.setHex(0xffd79e);
+                sunLight.intensity = 2.15;
+                scene.background.setHex(0x88bce8);
+                scene.fog.color.setHex(0xa6ccf0);
+                label.textContent = 'Sore Emas (RTX)';
+                glare.style.opacity = rtxMode === 'OFF' ? '0' : '0.85';
+            } else {
+                sunLight.color.setHex(0xfff5e4);
+                sunLight.intensity = 2.3;
+                scene.background.setHex(0x6eb5ff);
+                scene.fog.color.setHex(0x9bc9fa);
+                label.textContent = 'Siang Terik';
+                glare.style.opacity = rtxMode === 'OFF' ? '0' : '0.45';
+            }
+        }
+
+        // ============================================================================
+        // 3. SISTEM MANAJEMEN BLOK VOXEL
+        // ============================================================================
+        const UNIT_BOX_GEO = new THREE.BoxGeometry(1, 1, 1);
+
+        function placeBlock(x, y, z, type, isInitialLoad = false) {
+            x = Math.round(x);
+            y = Math.round(y);
+            z = Math.round(z);
+            const key = `${x},${y},${z}`;
+            if (worldBlocks.has(key)) return;
+
+            let mesh;
+
+            if (type === 'torch') {
+                // Model 3D Obor dengan batang kayu + kepala api + PointLight
+                const group = new THREE.Group();
+                const stick = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.14, 0.62, 0.14),
+                    MATERIALS.oak_planks
+                );
+                stick.position.y = -0.19;
+                stick.castShadow = true;
+
+                const flame = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.18, 0.18, 0.18),
+                    new THREE.MeshBasicMaterial({ color: 0xffcc33 })
+                );
+                flame.position.y = 0.18;
+
+                group.add(stick, flame);
+                group.position.set(x, y, z);
+
+                // Tambahkan PointLight hangat jika mode RTX aktif
+                if (rtxMode !== 'OFF' && torchLights.length < 28) {
+                    const pLight = new THREE.PointLight(0xff8c24, 1.55, 11, 1.8);
+                    pLight.position.set(0, 0.35, 0);
+                    group.add(pLight);
+                    torchLights.push({ light: pLight, baseIntensity: 1.55, phase: Math.random() * 10 });
+                }
+
+                // Hitbox transparan agar obor bisa diklik/dihancurkan
+                const hitMesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.35, 0.75, 0.35),
+                    new THREE.MeshBasicMaterial({ visible: false })
+                );
+                hitMesh.userData = { blockKey: key, blockType: type, isBlock: true };
+                group.add(hitMesh);
+
+                scene.add(group);
+                worldBlocks.set(key, { type, object: group, hitMesh });
+                blockMeshes.push(hitMesh);
+                return;
+            }
+
+            if (type === 'wheat') {
+                // Tanaman gandum silang (Crossed Quads)
+                const group = new THREE.Group();
+                const planeGeo = new THREE.PlaneGeometry(0.9, 0.9);
+                const mat = new THREE.MeshStandardMaterial({
+                    map: MATERIALS.wheat.map,
+                    alphaTest: 0.3,
+                    side: THREE.DoubleSide,
+                    roughness: 0.8
+                });
+                const p1 = new THREE.Mesh(planeGeo, mat);
+                p1.rotation.y = Math.PI / 4;
+                const p2 = new THREE.Mesh(planeGeo, mat);
+                p2.rotation.y = -Math.PI / 4;
+
+                const hitMesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.8, 0.8, 0.8),
+                    new THREE.MeshBasicMaterial({ visible: false })
+                );
+                hitMesh.userData = { blockKey: key, blockType: type, isBlock: true };
+
+                group.add(p1, p2, hitMesh);
+                group.position.set(x, y - 0.05, z);
+                scene.add(group);
+                worldBlocks.set(key, { type, object: group, hitMesh });
+                blockMeshes.push(hitMesh);
+                return;
+            }
+
+            const mat = MATERIALS[type] || MATERIALS.cobblestone;
+            mesh = new THREE.Mesh(UNIT_BOX_GEO, mat);
+            mesh.position.set(x, y, z);
+
+            if (type !== 'glass') {
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+            } else {
+                mesh.receiveShadow = true;
+            }
+
+            mesh.userData = { blockKey: key, blockType: type, isBlock: true };
+            scene.add(mesh);
+            worldBlocks.set(key, { type, object: mesh, hitMesh: mesh });
+            blockMeshes.push(mesh);
+
+            if (!isInitialLoad) {
+                spawnBlockParticles(x, y, z, type, 8);
+            }
+        }
+
+        function removeBlock(key) {
+            const entry = worldBlocks.get(key);
+            if (!entry) return;
+
+            const pos = entry.object.position;
+            spawnBlockParticles(pos.x, pos.y, pos.z, entry.type, 16);
+
+            scene.remove(entry.object);
+            const idx = blockMeshes.indexOf(entry.hitMesh);
+            if (idx > -1) blockMeshes.splice(idx, 1);
+            worldBlocks.delete(key);
+        }
+
+        // Efek Partikel Pecahan Blok saat Menghancurkan/Memasang
+        function spawnBlockParticles(x, y, z, type, count) {
+            const pGeo = new THREE.BoxGeometry(0.14, 0.14, 0.14);
+            let mat = MATERIALS[type];
+            if (Array.isArray(mat)) mat = mat[0];
+            if (!mat || type === 'torch' || type === 'wheat') mat = MATERIALS.oak_planks;
+
+            for (let i = 0; i < count; i++) {
+                const p = new THREE.Mesh(pGeo, mat);
+                p.position.set(
+                    x + (Math.random() - 0.5) * 0.6,
+                    y + (Math.random() - 0.5) * 0.6,
+                    z + (Math.random() - 0.5) * 0.6
+                );
+                scene.add(p);
+                particles.push({
+                    mesh: p,
+                    vel: new THREE.Vector3(
+                        (Math.random() - 0.5) * 4.5,
+                        2.0 + Math.random() * 3.5,
+                        (Math.random() - 0.5) * 4.5
+                    ),
+                    life: 0.45 + Math.random() * 0.35
+                });
+            }
+        }
+
+        // ============================================================================
+        // 4. GENERASI MINECRAFT VILLAGE & TERRAIN REALISTIS
+        // ============================================================================
+        function getTerrainHeight(x, z) {
+            // Area pusat village (radius 24 blok) rata agar jalan, rumah, dan golem rapi
+            const distFromCenter = Math.hypot(x, z);
+            if (distFromCenter < 24) return 0;
+
+            // Bukit bergelombang alami di luar desa
+            const blend = Math.min(1, (distFromCenter - 24) / 14);
+            const hill = Math.sin(x * 0.12) * Math.cos(z * 0.12) * 3.2 +
+                         Math.sin((x + z) * 0.08) * 2.0;
+            return Math.round(hill * blend);
+        }
+
+        function generateVillageWorld() {
+            const radius = 34;
+
+            // 1. Lapisan Tanah & Bukit Sekitar Desa
+            for (let x = -radius; x <= radius; x++) {
+                for (let z = -radius; z <= radius; z++) {
+                    const h = getTerrainHeight(x, z);
+                    placeBlock(x, h, z, 'grass', true);
+                    placeBlock(x, h - 1, z, 'dirt', true);
+                }
+            }
+
+            // 2. Jalan Setapak Desa (Dirt Path) Membentuk Persimpangan Utama
+            for (let i = -21; i <= 21; i++) {
+                for (let w = -1; w <= 1; w++) {
+                    replaceGroundWithPath(i, w);
+                    replaceGroundWithPath(w, i);
+                }
+            }
+
+            // 3. Sumur Pusat Desa (Village Center Well) di koordinat (0, 0, 0)
+            buildVillageWell(0, 0);
+
+            // 4. Bangun 5 Rumah Desa dengan Arsitektur Berbeda
+            buildVillageHouse(-11, -11, 6, 6, 4, 'south');  // Rumah Besar Barat Laut
+            buildVillageHouse(7, -11, 6, 5, 4, 'south');    // Rumah Timur Laut
+            buildVillageHouse(-12, 6, 6, 6, 4, 'east');     // Rumah Barat Daya (Blacksmith style)
+            buildVillageHouse(7, 6, 6, 5, 4, 'north');      // Rumah Tenggara
+            buildVillageHouse(-3, -18, 7, 5, 4, 'south');   // Balai Desa Utara
+
+            // 5. Kebun Gandum dengan Irigasi Air (Wheat Farms)
+            buildWheatFarm(14, -3, 6, 7);
+            buildWheatFarm(-19, -3, 5, 6);
+
+            // 6. Tiang Lampu Jalan Desa dengan Obor RTX
+            const lampCoords = [
+                [-4, -4], [4, -4], [-4, 4], [4, 4],
+                [-14, -2], [14, 2], [-2, -14], [2, 14]
+            ];
+            lampCoords.forEach(([lx, lz]) => buildStreetLamp(lx, lz));
+
+            // 7. Pohon Ek (Oak Trees) di Pinggiran Desa
+            const treeSpots = [
+                [-20, -16], [19, -17], [-22, 15], [20, 16],
+                [-26, -5], [25, -9], [-15, 22], [14, 21], [0, -25]
+            ];
+            treeSpots.forEach(([tx, tz]) => {
+                const th = getTerrainHeight(tx, tz);
+                buildOakTree(tx, th + 1, tz);
+            });
+        }
+
+        function replaceGroundWithPath(x, z) {
+            const key = `${x},0,${z}`;
+            if (worldBlocks.has(key)) {
+                const entry = worldBlocks.get(key);
+                scene.remove(entry.object);
+                const idx = blockMeshes.indexOf(entry.hitMesh);
+                if (idx > -1) blockMeshes.splice(idx, 1);
+                worldBlocks.delete(key);
+            }
+            placeBlock(x, 0, z, 'path', true);
+        }
+
+        function buildVillageWell(cx, cz) {
+            // Lantai cobblestone di sekitar sumur
+            for (let x = cx - 2; x <= cx + 2; x++) {
+                for (let z = cz - 2; z <= cz + 2; z++) {
+                    replaceGroundWithPath(x, z);
+                    const key = `${x},0,${z}`;
+                    removeBlockSilent(key);
+                    placeBlock(x, 0, z, 'cobblestone', true);
+                }
+            }
+            // Dinding bibir sumur
+            for (let x = cx - 1; x <= cx + 1; x++) {
+                for (let z = cz - 1; z <= cz + 1; z++) {
+                    if (x === cx && z === cz) continue;
+                    placeBlock(x, 1, z, 'cobblestone', true);
+                }
+            }
+            // Tiang penyangga atap sumur
+            placeBlock(cx - 1, 2, cz - 1, 'oak_log', true);
+            placeBlock(cx - 1, 3, cz - 1, 'oak_log', true);
+            placeBlock(cx + 1, 2, cz - 1, 'oak_log', true);
+            placeBlock(cx + 1, 3, cz - 1, 'oak_log', true);
+            placeBlock(cx - 1, 2, cz + 1, 'oak_log', true);
+            placeBlock(cx - 1, 3, cz + 1, 'oak_log', true);
+            placeBlock(cx + 1, 2, cz + 1, 'oak_log', true);
+            placeBlock(cx + 1, 3, cz + 1, 'oak_log', true);
+
+            // Atap sumur
+            for (let x = cx - 1; x <= cx + 1; x++) {
+                for (let z = cz - 1; z <= cz + 1; z++) {
+                    placeBlock(x, 4, z, 'cobblestone', true);
+                }
+            }
+
+            // Air Reflektif RTX di dalam sumur!
+            const waterGeo = new THREE.PlaneGeometry(1.1, 1.1, 8, 8);
+            waterGeo.rotateX(-Math.PI / 2);
+            const waterMat = new THREE.MeshStandardMaterial({
+                color: 0x1ca3ec,
+                roughness: 0.08,
+                metalness: 0.65,
+                transparent: true,
+                opacity: 0.82
+            });
+            waterMesh = new THREE.Mesh(waterGeo, waterMat);
+            waterMesh.position.set(cx, 0.88, cz);
+            waterMesh.receiveShadow = true;
+            scene.add(waterMesh);
+        }
+
+        function removeBlockSilent(key) {
+            const entry = worldBlocks.get(key);
+            if (!entry) return;
+            scene.remove(entry.object);
+            const idx = blockMeshes.indexOf(entry.hitMesh);
+            if (idx > -1) blockMeshes.splice(idx, 1);
+            worldBlocks.delete(key);
+        }
+
+        function buildVillageHouse(startX, startZ, width, depth, height, doorSide) {
+            const endX = startX + width - 1;
+            const endZ = startZ + depth - 1;
+            const doorX = Math.floor((startX + endX) / 2);
+            const doorZ = Math.floor((startZ + endZ) / 2);
+
+            // Fondasi Cobblestone
+            for (let x = startX; x <= endX; x++) {
+                for (let z = startZ; z <= endZ; z++) {
+                    removeBlockSilent(`${x},0,${z}`);
+                    placeBlock(x, 0, z, 'cobblestone', true);
+                }
+            }
+
+            // Dinding Rumah (Pilar Oak Log + Oak Planks + Cobblestone + Jendela Kaca)
+            for (let y = 1; y <= height; y++) {
+                for (let x = startX; x <= endX; x++) {
+                    for (let z = startZ; z <= endZ; z++) {
+                        const isEdgeX = (x === startX || x === endX);
+                        const isEdgeZ = (z === startZ || z === endZ);
+                        if (!isEdgeX && !isEdgeZ) continue; // Ruang dalam kosong
+
+                        // Lubang Pintu Masuk
+                        if (y <= 2) {
+                            if (doorSide === 'south' && z === endZ && x === doorX) continue;
+                            if (doorSide === 'north' && z === startZ && x === doorX) continue;
+                            if (doorSide === 'east' && x === endX && z === doorZ) continue;
+                            if (doorSide === 'west' && x === startX && z === doorZ) continue;
+                        }
+
+                        // Sudut menggunakan Oak Log
+                        if (isEdgeX && isEdgeZ) {
+                            placeBlock(x, y, z, 'oak_log', true);
+                        } else if (y === 1) {
+                            placeBlock(x, y, z, 'cobblestone', true);
+                        } else if (y === 2 && ((x === doorX && !isEdgeX) || (z === doorZ && !isEdgeZ))) {
+                            // Jendela kaca RTX
+                            placeBlock(x, y, z, 'glass', true);
+                        } else {
+                            placeBlock(x, y, z, 'oak_planks', true);
+                        }
+                    }
+                }
+            }
+
+            // Atap Limas / Pelana (Pitched Cobblestone & Oak Roof)
+            let roofLevel = 0;
+            let rMinX = startX - 1, rMaxX = endX + 1;
+            let rMinZ = startZ - 1, rMaxZ = endZ + 1;
+
+            while (rMinX <= rMaxX && rMinZ <= rMaxZ) {
+                const ry = height + 1 + roofLevel;
+                for (let x = rMinX; x <= rMaxX; x++) {
+                    for (let z = rMinZ; z <= rMaxZ; z++) {
+                        const border = (x === rMinX || x === rMaxX || z === rMinZ || z === rMaxZ);
+                        placeBlock(x, ry, z, border ? 'cobblestone' : 'oak_planks', true);
+                    }
+                }
+                rMinX++; rMaxX--;
+                rMinZ++; rMaxZ--;
+                roofLevel++;
+            }
+
+            // Obor di dalam rumah & di samping pintu luar
+            placeBlock(startX + 1, 3, startZ + 1, 'torch', true);
+            if (doorSide === 'south') placeBlock(doorX + 1, 2, endZ + 1, 'torch', true);
+            if (doorSide === 'north') placeBlock(doorX - 1, 2, startZ - 1, 'torch', true);
+            if (doorSide === 'east') placeBlock(endX + 1, 2, doorZ + 1, 'torch', true);
+        }
+
+        function buildWheatFarm(startX, startZ, w, d) {
+            for (let x = startX; x < startX + w; x++) {
+                for (let z = startZ; z < startZ + d; z++) {
+                    removeBlockSilent(`${x},0,${z}`);
+                    // Pembatas kayu di pinggir kebun
+                    if (x === startX || x === startX + w - 1 || z === startZ || z === startZ + d - 1) {
+                        placeBlock(x, 0, z, 'oak_log', true);
+                    } else if (x === startX + Math.floor(w / 2)) {
+                        // Saluran air irigasi di tengah kebun
+                        placeBlock(x, -1, z, 'cobblestone', true);
+                        const wPlane = new THREE.Mesh(
+                            new THREE.PlaneGeometry(1, 1),
+                            new THREE.MeshStandardMaterial({
+                                color: 0x1ca3ec, roughness: 0.1, metalness: 0.6, transparent: true, opacity: 0.85
+                            })
+                        );
+                        wPlane.rotation.x = -Math.PI / 2;
+                        wPlane.position.set(x, -0.1, z);
+                        scene.add(wPlane);
+                    } else {
+                        placeBlock(x, 0, z, 'farmland', true);
+                        placeBlock(x, 1, z, 'wheat', true);
+                    }
+                }
+            }
+        }
+
+        function buildStreetLamp(x, z) {
+            placeBlock(x, 1, z, 'oak_log', true);
+            placeBlock(x, 2, z, 'oak_log', true);
+            placeBlock(x, 3, z, 'cobblestone', true);
+            placeBlock(x, 4, z, 'torch', true);
+        }
+
+        function buildOakTree(x, y, z) {
+            const trunkH = 4 + Math.floor(Math.random() * 2);
+            for (let i = 0; i < trunkH; i++) {
+                placeBlock(x, y + i, z, 'oak_log', true);
+            }
+            for (let lx = x - 2; lx <= x + 2; lx++) {
+                for (let lz = z - 2; lz <= z + 2; lz++) {
+                    for (let ly = y + trunkH - 1; ly <= y + trunkH + 1; ly++) {
+                        if (Math.abs(lx - x) === 2 && Math.abs(lz - z) === 2 && ly === y + trunkH + 1) continue;
+                        if (lx === x && lz === z && ly < y + trunkH) continue;
+                        placeBlock(lx, ly, lz, 'leaves', true);
+                    }
+                }
+            }
+        }
+
+        // ============================================================================
+        // 5. ENTITAS IRON GOLEM & VILLAGER DENGAN ANIMASI & AI PATROLI
+        // ============================================================================
+        function createIronGolem(spawnX, spawnZ) {
+            const golem = new THREE.Group();
+            golem.position.set(spawnX, 0.5, spawnZ);
+
+            // Material Besi Putih dengan Aksen Lumut/Sulur Hijau khas Iron Golem
+            const ironMat = new THREE.MeshStandardMaterial({
+                color: 0xd9dfe6,
+                roughness: 0.32,
+                metalness: 0.72,
+                bumpMap: MATERIALS.iron_block.bumpMap,
+                bumpScale: 0.03
+            });
+            const darkIronMat = new THREE.MeshStandardMaterial({
+                color: 0x9aa3ad,
+                roughness: 0.45,
+                metalness: 0.65
+            });
+            const vineMat = new THREE.MeshStandardMaterial({
+                color: 0x3b7a28,
+                roughness: 0.85
+            });
+            const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff3b1f }); // Mata merah menyala khas Golem
+
+            // Kaki Kiri & Kanan (Pivot di pinggul)
+            const legGeo = new THREE.BoxGeometry(0.36, 0.95, 0.36);
+            const leftLegPivot = new THREE.Group();
+            leftLegPivot.position.set(-0.26, 0.95, 0);
+            const leftLeg = new THREE.Mesh(legGeo, darkIronMat);
+            leftLeg.position.y = -0.475;
+            leftLeg.castShadow = true;
+            leftLegPivot.add(leftLeg);
+
+            const rightLegPivot = new THREE.Group();
+            rightLegPivot.position.set(0.26, 0.95, 0);
+            const rightLeg = new THREE.Mesh(legGeo, darkIronMat);
+            rightLeg.position.y = -0.475;
+            rightLeg.castShadow = true;
+            rightLegPivot.add(rightLeg);
+
+            // Pinggang & Dada Lebar (Torso)
+            const waist = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.35, 0.52), darkIronMat);
+            waist.position.y = 1.1;
+            waist.castShadow = true;
+
+            const chest = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.95, 0.72), ironMat);
+            chest.position.y = 1.72;
+            chest.castShadow = true;
+
+            // Detail Sulur Hijau di Dada & Bahu Iron Golem
+            const vine1 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.65, 0.75), vineMat);
+            vine1.position.set(-0.32, 1.78, 0);
+            const vine2 = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.25, 0.75), vineMat);
+            vine2.position.set(0.35, 1.95, 0);
+
+            // Kepala & Hidung Panjang Khas Villager/Golem
+            const headGroup = new THREE.Group();
+            headGroup.position.set(0, 2.38, 0.12);
+
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.62, 0.55), ironMat);
+            head.castShadow = true;
+
+            const brow = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.1, 0.58), darkIronMat);
+            brow.position.set(0, 0.12, 0.02);
+
+            const nose = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.26, 0.18), darkIronMat);
+            nose.position.set(0, -0.08, 0.32);
+
+            const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.07, 0.05), eyeMat);
+            eyeL.position.set(-0.14, 0.04, 0.27);
+            const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.07, 0.05), eyeMat);
+            eyeR.position.set(0.14, 0.04, 0.27);
+
+            headGroup.add(head, brow, nose, eyeL, eyeR);
+
+            // Lengan Panjang & Kekar (Pivot di bahu)
+            const armGeo = new THREE.BoxGeometry(0.32, 1.65, 0.36);
+            const leftArmPivot = new THREE.Group();
+            leftArmPivot.position.set(-0.82, 2.08, 0);
+            const leftArm = new THREE.Mesh(armGeo, ironMat);
+            leftArm.position.y = -0.75;
+            leftArm.castShadow = true;
+            leftArmPivot.add(leftArm);
+
+            const rightArmPivot = new THREE.Group();
+            rightArmPivot.position.set(0.82, 2.08, 0);
+            const rightArm = new THREE.Mesh(armGeo, ironMat);
+            rightArm.position.y = -0.75;
+            rightArm.castShadow = true;
+            rightArmPivot.add(rightArm);
+
+            golem.add(leftLegPivot, rightLegPivot, waist, chest, vine1, vine2, headGroup, leftArmPivot, rightArmPivot);
+            scene.add(golem);
+
+            entities.push({
+                type: 'iron_golem',
+                mesh: golem,
+                leftLeg: leftLegPivot,
+                rightLeg: rightLegPivot,
+                leftArm: leftArmPivot,
+                rightArm: rightArmPivot,
+                head: headGroup,
+                targetPos: new THREE.Vector3(spawnX, 0.5, spawnZ),
+                speed: 1.55,
+                waitTimer: 0,
+                walkPhase: Math.random() * Math.PI * 2
+            });
+        }
+
+        function createVillager(spawnX, spawnZ, robeColor = 0x6b4423) {
+            const villager = new THREE.Group();
+            villager.position.set(spawnX, 0.5, spawnZ);
+
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0xbd8b68, roughness: 0.7 });
+            const robeMat = new THREE.MeshStandardMaterial({ color: robeColor, roughness: 0.85 });
+            const eyeMat = new THREE.MeshBasicMaterial({ color: 0x2b6e24 });
+
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.15, 0.38), robeMat);
+            body.position.y = 0.65;
+            body.castShadow = true;
+
+            // Lengan terlipat khas Villager
+            const arms = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.25, 0.25), robeMat);
+            arms.position.set(0, 0.88, 0.22);
+            arms.castShadow = true;
+
+            const headGroup = new THREE.Group();
+            headGroup.position.set(0, 1.52, 0);
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.58, 0.48), skinMat);
+            head.castShadow = true;
+            const nose = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 0.16), skinMat);
+            nose.position.set(0, -0.06, 0.28);
+            const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.04), eyeMat);
+            eyeL.position.set(-0.11, 0.05, 0.24);
+            const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.04), eyeMat);
+            eyeR.position.set(0.11, 0.05, 0.24);
+            headGroup.add(head, nose, eyeL, eyeR);
+
+            villager.add(body, arms, headGroup);
+            scene.add(villager);
+
+            entities.push({
+                type: 'villager',
+                mesh: villager,
+                head: headGroup,
+                targetPos: new THREE.Vector3(spawnX, 0.5, spawnZ),
+                speed: 1.85,
+                waitTimer: Math.random() * 2,
+                walkPhase: Math.random() * 6
+            });
+        }
+
+        function updateEntities(dt) {
+            entities.forEach(ent => {
+                const pos = ent.mesh.position;
+                const distToTarget = pos.distanceTo(ent.targetPos);
+
+                if (ent.waitTimer > 0) {
+                    ent.waitTimer -= dt;
+                    // Tengok-tengok saat berhenti patroli
+                    ent.head.rotation.y = Math.sin(performance.now() * 0.002 + ent.walkPhase) * 0.45;
+                    if (ent.type === 'iron_golem') {
+                        ent.leftLeg.rotation.x *= 0.85;
+                        ent.rightLeg.rotation.x *= 0.85;
+                        ent.leftArm.rotation.x *= 0.85;
+                        ent.rightArm.rotation.x *= 0.85;
+                    }
+                    return;
+                }
+
+                if (distToTarget < 0.6) {
+                    // Pilih titik patroli baru di jalan setapak village
+                    ent.waitTimer = 1.5 + Math.random() * 2.5;
+                    const alongX = Math.random() > 0.5;
+                    const nx = alongX ? (Math.random() * 34 - 17) : (Math.random() * 3 - 1.5);
+                    const nz = alongX ? (Math.random() * 3 - 1.5) : (Math.random() * 34 - 17);
+                    ent.targetPos.set(nx, 0.5, nz);
+                } else {
+                    const dir = new THREE.Vector3().subVectors(ent.targetPos, pos);
+                    dir.y = 0;
+                    dir.normalize();
+
+                    pos.addScaledVector(dir, ent.speed * dt);
+
+                    // Rotasi mulus menghadap arah jalan
+                    const targetAngle = Math.atan2(dir.x, dir.z);
+                    let diff = targetAngle - ent.mesh.rotation.y;
+                    while (diff < -Math.PI) diff += Math.PI * 2;
+                    while (diff > Math.PI) diff -= Math.PI * 2;
+                    ent.mesh.rotation.y += diff * Math.min(1, dt * 6);
+
+                    // Animasi langkah kaki & ayunan lengan Iron Golem
+                    ent.walkPhase += dt * (ent.type === 'iron_golem' ? 5.2 : 9.0);
+                    if (ent.type === 'iron_golem') {
+                        const swing = Math.sin(ent.walkPhase) * 0.45;
+                        ent.leftLeg.rotation.x = swing;
+                        ent.rightLeg.rotation.x = -swing;
+                        ent.leftArm.rotation.x = -swing * 0.85;
+                        ent.rightArm.rotation.x = swing * 0.85;
+                        ent.head.rotation.y *= 0.9;
+                    } else {
+                        // Villager hop walk
+                        pos.y = 0.5 + Math.abs(Math.sin(ent.walkPhase)) * 0.08;
+                    }
+                }
+            });
+        }
+
+        // ============================================================================
+        // 6. FISIKA PEMAIN, KOLISI VOXEL & KONTROL FIRST-PERSON
+        // ============================================================================
+        function isSolidBlockAt(x, y, z) {
+            const key = `${Math.round(x)},${Math.round(y)},${Math.round(z)}`;
+            const b = worldBlocks.get(key);
+            if (!b) return false;
+            // Obor dan gandum tidak menghalangi langkah pemain
+            return b.type !== 'torch' && b.type !== 'wheat';
+        }
+
+        function checkPlayerCollision(newPos) {
+            const r = player.radius;
+            const minX = Math.floor(newPos.x - r);
+            const maxX = Math.floor(newPos.x + r);
+            const minZ = Math.floor(newPos.z - r);
+            const maxZ = Math.floor(newPos.z + r);
+            const minY = Math.floor(newPos.y);
+            const maxY = Math.floor(newPos.y + player.height - 0.1);
+
+            for (let x = minX; x <= maxX; x++) {
+                for (let y = minY; y <= maxY; y++) {
+                    for (let z = minZ; z <= maxZ; z++) {
+                        if (isSolidBlockAt(x + 0.5, y + 0.5, z + 0.5) || isSolidBlockAt(x, y, z)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        function updatePlayer(dt) {
+            // Arah hadap kamera
+            const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+            const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+
+            const moveDir = new THREE.Vector3(0, 0, 0);
+            if (keys['KeyW']) moveDir.add(forward);
+            if (keys['KeyS']) moveDir.sub(forward);
+            if (keys['KeyD']) moveDir.add(right);
+            if (keys['KeyA']) moveDir.sub(right);
+            if (moveDir.lengthSq() > 0) moveDir.normalize();
+
+            const isSprinting = keys['ShiftLeft'] || keys['ShiftRight'];
+            const baseSpeed = player.isFlying ? 11.5 : (isSprinting ? 7.6 : 4.8);
+
+            // Efek FOV dinamis saat sprint ala Minecraft Java
+            const targetFov = isSprinting && moveDir.lengthSq() > 0 ? 80 : 72;
+            camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 10);
+            camera.updateProjectionMatrix();
+
+            player.vel.x = moveDir.x * baseSpeed;
+            player.vel.z = moveDir.z * baseSpeed;
+
+            if (player.isFlying) {
+                player.vel.y = 0;
+                if (keys['Space']) player.vel.y = 7.5;
+                if (keys['ShiftLeft'] || keys['KeyC']) player.vel.y = -7.5;
+            } else {
+                // Gravitasi standar Minecraft
+                player.vel.y -= 24.0 * dt;
+                if (keys['Space'] && player.onGround) {
+                    player.vel.y = 8.4;
+                    player.onGround = false;
+                }
+            }
+
+            // Gerakan & Kolisi Sumbu X
+            const testX = player.pos.clone();
+            testX.x += player.vel.x * dt;
+            if (!checkPlayerCollision(testX)) {
+                player.pos.x = testX.x;
+            }
+
+            // Gerakan & Kolisi Sumbu Z
+            const testZ = player.pos.clone();
+            testZ.z += player.vel.z * dt;
+            if (!checkPlayerCollision(testZ)) {
+                player.pos.z = testZ.z;
+            }
+
+            // Gerakan & Kolisi Sumbu Y (Lantai & Langit-langit)
+            const testY = player.pos.clone();
+            testY.y += player.vel.y * dt;
+            if (!checkPlayerCollision(testY)) {
+                player.pos.y = testY.y;
+                player.onGround = false;
+            } else {
+                if (player.vel.y < 0) {
+                    player.onGround = true;
+                    player.isFlying = false;
+                    updateModeHUD();
+                }
+                player.vel.y = 0;
+            }
+
+            // Cegah jatuh keluar batas dunia
+            if (player.pos.y < -15) {
+                player.pos.set(0, 5, 10);
+                player.vel.set(0, 0, 0);
+            }
+
+            // Update Posisi & Rotasi Kamera Mata Pemain
+            camera.position.set(player.pos.x, player.pos.y + 1.58, player.pos.z);
+            const euler = new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ');
+            camera.quaternion.setFromEuler(euler);
+
+            // Update Koordinat HUD
+            document.getElementById('coords-display').textContent =
+                `${player.pos.x.toFixed(1)} / ${player.pos.y.toFixed(1)} / ${player.pos.z.toFixed(1)}`;
+        }
+
+        // ============================================================================
+        // 7. RAYCASTING SELEKSI BLOK (HANCURKAN & PASANG BLOK)
+        // ============================================================================
+        let currentHit = null;
+
+        function updateBlockRaycast() {
+            raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+            const intersects = raycaster.intersectObjects(blockMeshes, false);
+
+            if (intersects.length > 0) {
+                currentHit = intersects[0];
+                const blockPos = currentHit.object.parent && currentHit.object.parent.isGroup
+                    ? currentHit.object.parent.position
+                    : currentHit.object.position;
+                highlightBox.position.copy(blockPos);
+                highlightBox.visible = true;
+            } else {
+                currentHit = null;
+                highlightBox.visible = false;
+            }
+        }
+
+        function handleBlockAction(action) {
+            if (!currentHit) return;
+
+            if (action === 'break') {
+                const key = currentHit.object.userData.blockKey;
+                if (key) removeBlock(key);
+            } else if (action === 'place') {
+                const basePos = currentHit.object.parent && currentHit.object.parent.isGroup
+                    ? currentHit.object.parent.position
+                    : currentHit.object.position;
+                const normal = currentHit.face.normal;
+                const nx = Math.round(basePos.x + normal.x);
+                const ny = Math.round(basePos.y + normal.y);
+                const nz = Math.round(basePos.z + normal.z);
+
+                // Jangan pasang blok tepat di dalam tubuh pemain
+                const pBlockX = Math.round(player.pos.x);
+                const pBlockY1 = Math.round(player.pos.y);
+                const pBlockY2 = Math.round(player.pos.y + 1);
+                const pBlockZ = Math.round(player.pos.z);
+
+                if (nx === pBlockX && nz === pBlockZ && (ny === pBlockY1 || ny === pBlockY2)) {
+                    return;
+                }
+
+                const selectedItem = HOTBAR_ITEMS[player.selectedSlot];
+                placeBlock(nx, ny, nz, selectedItem.id, false);
+            }
+        }
+
+        // ============================================================================
+        // 8. UI HOTBAR & TOGGLE RTX ULTRA SHADERS
+        // ============================================================================
+        function initHotbarUI() {
+            const hotbar = document.getElementById('hotbar');
+            hotbar.innerHTML = '';
+
+            HOTBAR_ITEMS.forEach((item, index) => {
+                const slot = document.createElement('div');
+                slot.className = `hotbar-slot rounded-lg flex items-center justify-center cursor-pointer ${index === 0 ? 'active' : ''}`;
+                slot.dataset.index = index;
+
+                const num = document.createElement('span');
+                num.className = 'absolute top-0.5 left-1.5 text-[10px] font-bold text-white/80 drop-shadow';
+                num.textContent = index + 1;
+
+                const img = document.createElement('img');
+                img.src = TEXTURE_PREVIEWS[item.id];
+                img.alt = item.name;
+                img.className = 'w-8 h-8 object-contain rounded shadow-md pointer-events-none';
+
+                slot.appendChild(num);
+                slot.appendChild(img);
+
+                slot.addEventListener('click', () => selectHotbarSlot(index));
+                hotbar.appendChild(slot);
+            });
+        }
+
+        function selectHotbarSlot(index) {
+            player.selectedSlot = (index + HOTBAR_ITEMS.length) % HOTBAR_ITEMS.length;
+            const slots = document.querySelectorAll('.hotbar-slot');
+            slots.forEach((s, i) => {
+                s.classList.toggle('active', i === player.selectedSlot);
+            });
+
+            const nameEl = document.getElementById('selected-block-name');
+            nameEl.textContent = HOTBAR_ITEMS[player.selectedSlot].name;
+            nameEl.style.opacity = '1';
+        }
+
+        function cycleRTXMode() {
+            const modes = ['ULTRA', 'HIGH', 'OFF'];
+            const nextIdx = (modes.indexOf(rtxMode) + 1) % modes.length;
+            rtxMode = modes[nextIdx];
+
+            const btn = document.getElementById('btn-rtx-toggle');
+            const label = document.getElementById('rtx-label');
+            const glare = document.getElementById('sun-glare');
+
+            btn.textContent = rtxMode;
+            label.textContent = `RTX ${rtxMode}`;
+
+            if (rtxMode === 'ULTRA') {
+                renderer.shadowMap.enabled = true;
+                sunLight.castShadow = true;
+                sunLight.shadow.mapSize.set(2048, 2048);
+                sunLight.shadow.map?.dispose();
+                sunLight.shadow.map = null;
+                renderer.toneMappingExposure = 1.18;
+                scene.fog.density = 0.0115;
+                glare.style.opacity = '0.85';
+                torchLights.forEach(t => t.light.visible = true);
+                showToast('RTX Shaders: ULTRA (Ray-Traced Shadows + Bloom)');
+            } else if (rtxMode === 'HIGH') {
+                renderer.shadowMap.enabled = true;
+                sunLight.castShadow = true;
+                sunLight.shadow.mapSize.set(1024, 1024);
+                sunLight.shadow.map?.dispose();
+                sunLight.shadow.map = null;
+                renderer.toneMappingExposure = 1.05;
+                scene.fog.density = 0.008;
+                glare.style.opacity = '0.4';
+                torchLights.forEach(t => t.light.visible = true);
+                showToast('RTX Shaders: HIGH');
+            } else {
+                sunLight.castShadow = false;
+                renderer.toneMappingExposure = 0.95;
+                scene.fog.density = 0.004;
+                glare.style.opacity = '0';
+                torchLights.forEach(t => t.light.visible = false);
+                showToast('RTX Shaders: OFF (Vanilla Lighting)');
+            }
+        }
+
+        function updateModeHUD() {
+            document.getElementById('mode-display').textContent =
+                player.isFlying ? 'Creative / Flying' : 'Survival / Walk';
+        }
+
+        let toastTimeout;
+        function showToast(msg) {
+            const el = document.getElementById('toast-msg');
+            el.textContent = msg;
+            el.style.opacity = '1';
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                el.style.opacity = '0';
+            }, 2200);
+        }
+
+        // ============================================================================
+        // 9. EVENT LISTENERS (POINTER LOCK, KEYBOARD, MOUSE, TOUCH)
+        // ============================================================================
+        function setupEventListeners() {
+            const menuOverlay = document.getElementById('menu-overlay');
+            const btnPlay = document.getElementById('btn-play');
+            const canvas = renderer.domElement;
+
+            btnPlay.addEventListener('click', () => {
+                menuOverlay.style.display = 'none';
+                if (canvas.requestPointerLock) {
+                    canvas.requestPointerLock();
+                }
+            });
+
+            document.addEventListener('pointerlockchange', () => {
+                isPointerLocked = document.pointerLockElement === canvas;
+                if (!isPointerLocked && !('ontouchstart' in window)) {
+                    menuOverlay.style.display = 'flex';
+                }
+            });
+
+            document.addEventListener('mousemove', (e) => {
+                if (!isPointerLocked) return;
+                const sensitivity = 0.0022;
+                player.yaw -= e.movementX * sensitivity;
+                player.pitch -= e.movementY * sensitivity;
+                player.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, player.pitch));
+            });
+
+            document.addEventListener('mousedown', (e) => {
+                if (!isPointerLocked) return;
+                if (e.button === 0) handleBlockAction('break');
+                if (e.button === 2) handleBlockAction('place');
+            });
+
+            document.addEventListener('contextmenu', (e) => e.preventDefault());
+
+            document.addEventListener('wheel', (e) => {
+                if (e.deltaY > 0) selectHotbarSlot(player.selectedSlot + 1);
+                else selectHotbarSlot(player.selectedSlot - 1);
+            });
+
+            document.addEventListener('keydown', (e) => {
+                // Double-tap Space untuk mengaktifkan Mode Terbang (Creative Flight)
+                if (e.code === 'Space' && !keys['Space']) {
+                    const now = performance.now();
+                    if (now - player.lastSpaceTime < 280) {
+                        player.isFlying = !player.isFlying;
+                        player.vel.y = 0;
+                        updateModeHUD();
+                        showToast(player.isFlying ? 'Mode Terbang: AKTIF' : 'Mode Terbang: NONAKTIF');
+                    }
+                    player.lastSpaceTime = now;
+                }
+
+                keys[e.code] = true;
+
+                // Pilih slot hotbar 1-9
+                if (e.code.startsWith('Digit')) {
+                    const num = parseInt(e.code.replace('Digit', ''), 10);
+                    if (num >= 1 && num <= 9) selectHotbarSlot(num - 1);
+                }
+
+                if (e.code === 'KeyR') cycleRTXMode();
+                if (e.code === 'KeyF') {
+                    player.isFlying = !player.isFlying;
+                    player.vel.y = 0;
+                    updateModeHUD();
+                    showToast(player.isFlying ? 'Mode Terbang: AKTIF' : 'Mode Terbang: NONAKTIF');
+                }
+            });
+
+            document.addEventListener('keyup', (e) => {
+                keys[e.code] = false;
+            });
+
+            // Kontrol HUD Kanan Atas
+            document.getElementById('btn-rtx-toggle').addEventListener('click', (e) => {
+                e.stopPropagation();
+                cycleRTXMode();
+            });
+
+            const sunSlider = document.getElementById('sun-slider');
+            sunSlider.addEventListener('input', (e) => {
+                updateSunPosition(parseFloat(e.target.value));
+            });
+
+            // Responsif saat layar di-resize
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            // Kontrol Sentuh (Mobile)
+            setupMobileControls();
+        }
+
+        function setupMobileControls() {
+            const bindBtn = (id, keyCode) => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.addEventListener('touchstart', (e) => { e.preventDefault(); keys[keyCode] = true; });
+                el.addEventListener('touchend', (e) => { e.preventDefault(); keys[keyCode] = false; });
+            };
+            bindBtn('m-up', 'KeyW');
+            bindBtn('m-down', 'KeyS');
+            bindBtn('m-left', 'KeyA');
+            bindBtn('m-right', 'KeyD');
+            bindBtn('m-jump', 'Space');
+
+            document.getElementById('m-break')?.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                handleBlockAction('break');
+            });
+            document.getElementById('m-place')?.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                handleBlockAction('place');
+            });
+
+            // Geser layar untuk melihat sekeliling di HP/Tablet
+            let lastTouchX = 0, lastTouchY = 0;
+            renderer.domElement.addEventListener('touchstart', (e) => {
+                if (e.touches.length === 1) {
+                    lastTouchX = e.touches[0].clientX;
+                    lastTouchY = e.touches[0].clientY;
+                }
+            });
+            renderer.domElement.addEventListener('touchmove', (e) => {
+                if (e.touches.length === 1) {
+                    const dx = e.touches[0].clientX - lastTouchX;
+                    const dy = e.touches[0].clientY - lastTouchY;
+                    lastTouchX = e.touches[0].clientX;
+                    lastTouchY = e.touches[0].clientY;
+                    player.yaw -= dx * 0.005;
+                    player.pitch -= dy * 0.005;
+                    player.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, player.pitch));
+                }
+            });
+        }
+
+        // ============================================================================
+        // 10. LOOP ANIMASI UTAMA (60 FPS + SHADER ANIMATIONS)
+        // ============================================================================
+        let prevTime = performance.now();
+        let frameCount = 0;
+        let lastFpsUpdate = prevTime;
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const now = performance.now();
+            const dt = Math.min((now - prevTime) / 1000, 0.08);
+            prevTime = now;
+
+            // Hitung FPS
+            frameCount++;
+            if (now - lastFpsUpdate >= 500) {
+                const fps = Math.round((frameCount * 1000) / (now - lastFpsUpdate));
+                document.getElementById('fps-counter').textContent = fps;
+                frameCount = 0;
+                lastFpsUpdate = now;
+            }
+
+            // Animasi Riak Air Reflektif RTX di Sumur Desa
+            if (waterMesh) {
+                const posAttr = waterMesh.geometry.attributes.position;
+                const t = now * 0.0035;
+                for (let i = 0; i < posAttr.count; i++) {
+                    const vx = posAttr.getX(i);
+                    const vz = posAttr.getZ(i);
+                    posAttr.setY(i, Math.sin(vx * 5 + t) * 0.025 + Math.cos(vz * 5 + t) * 0.025);
+                }
+                posAttr.needsUpdate = true;
+            }
+
+            // Efek Kedipan Cahaya Obor Hangat (Torch Flicker)
+            if (rtxMode !== 'OFF') {
+                const t = now * 0.008;
+                torchLights.forEach(item => {
+                    item.light.intensity = item.baseIntensity + Math.sin(t + item.phase) * 0.25 + Math.cos(t * 1.7 + item.phase) * 0.12;
+                });
+            }
+
+            // Update Partikel Blok
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    particles.splice(i, 1);
+                    continue;
+                }
+                p.vel.y -= 16 * dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.rotation.x += 5 * dt;
+                p.mesh.rotation.y += 5 * dt;
+            }
+
+            updatePlayer(dt);
+            updateBlockRaycast();
+            updateEntities(dt);
+
+            renderer.render(scene, camera);
+        }
+
+        // Jalankan Game setelah seluruh halaman dimuat
+        window.onload = function () {
+            createProceduralTextures();
+            initScene();
+            generateVillageWorld();
+
+            // Spawn 3 Iron Golem yang berpatroli di sekitar jalan desa
+            createIronGolem(-2, 2);
+            createIronGolem(8, -2);
+            createIronGolem(-8, -7);
+
+            // Spawn beberapa Villager di desa
+            createVillager(3, 4, 0x6b4423);
+            createVillager(-5, 2, 0x3b6e3c);
+            createVillager(4, -6, 0x7a3232);
+
+            initHotbarUI();
+            setupEventListeners();
+            animate();
+        };
+    </script>
+</body>
+</html>
